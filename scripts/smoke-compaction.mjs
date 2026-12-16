@@ -8,9 +8,10 @@ import { harnessSource } from './harness-source.mjs';
 import * as Hooks from '../dist/index.js';
 
 const { importPackage, packages } = await harnessSource(process.env.DSH_SOURCE_DIR);
-const [{ Context }, { mountAgentLoopTestDependencies }, { default: AgentLoop }, { default: TokenMeter }, { default: Basic }, { default: Approval }, llm, session, transport, tools] = await Promise.all([
+const [{ Context }, { mountAgentLoopTestDependencies }, { default: AgentLoop }, { default: TokenMeter }, { default: Basic }, { default: Approval }, llm, session, transport, tools, toolTestkit] = await Promise.all([
   '@deepseek-ai/cordis', '@deepseek-ai/dsh-agent-loop-testkit', '@deepseek-ai/dsh-agent-loop', '@deepseek-ai/dsh-token-meter',
   '@deepseek-ai/dsh-compaction-basic', '@deepseek-ai/dsh-user-approval', '@deepseek-ai/dsh-llm', '@deepseek-ai/dsh-session', '@deepseek-ai/dsh-llm-deepseek', '@deepseek-ai/dsh-tools',
+  '@deepseek-ai/dsh-tool-testkit',
 ].map(importPackage));
 const dir = await mkdtemp(join(tmpdir(), 'dsh compact cache '));
 const sse = values => values.map(value => `event: ${value.type}\ndata: ${JSON.stringify(value)}\n\n`).join('');
@@ -33,7 +34,7 @@ async function variant(kind, enabled, control = {}) {
   const http = createServer(async (request, reply) => {
     try {
       let body = ''; for await (const chunk of request) body += chunk;
-      const value = JSON.parse(body); const summary = JSON.stringify(value.messages).includes('now acting as a compaction engine');
+      const value = JSON.parse(body); const summary = JSON.stringify(value.messages).includes('CONTEXT CHECKPOINT COMPACTION');
       requests.push({ body: value, raw: body, summary, beta: request.headers['anthropic-beta'], cacheHeaders: {
         user: request.headers['x-deepseek-harness-user-id'], session: request.headers['x-deepseek-harness-session-id'],
         compact: request.headers['x-deepseek-harness-compact'], version: request.headers['anthropic-version'],
@@ -50,11 +51,11 @@ async function variant(kind, enabled, control = {}) {
   let fiber;
   try {
     await mountAgentLoopTestDependencies(ctx, { workingDirectory: true });
-    await ctx.plugin(AgentLoop, { agents: [] }); await ctx.plugin(TokenMeter); await ctx.plugin(Approval);
+    await ctx.plugin(AgentLoop, {}); await ctx.plugin(TokenMeter); await ctx.plugin(Approval);
     let prompt = 'native stable prompt version one';
     ctx.systemPrompt.section({ name: 'cache-fixture', order: 0, complete: true, text: () => prompt });
     ctx.on('approval/request', () => 'allowed-once');
-    ctx.tools.register(tools.defineContentToolFixture({ name: 'cache_probe', description: 'Stable cache regression tool', parameters: { value: { type: 'string' } }, async execute() { throw new Error('Unexpected tool execution'); } }));
+    ctx.tools.register(toolTestkit.defineContentToolFixture({ name: 'cache_probe', description: 'Stable cache regression tool', parameters: { value: { type: 'string' } }, async execute() { throw new Error('Unexpected tool execution'); } }));
     ctx.provide('shell', { resolve: request => request, async execute(request) {
       const payload = JSON.parse(request.stdin); hookInputs.push(payload); trace.push(`hook:${payload.hook_event_name}`);
       if (control.shellThrow) throw new Error('fixture plugin shell failure');

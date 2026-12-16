@@ -22,6 +22,7 @@ interface Agent {
 }
 interface Context {
   shell: Shell;
+  sandboxPolicy?: { resolve(options?: { session?: Session }): unknown };
   approval?: { config?: { policy?: 'ask' | 'never' }; request(request: { agent: Agent; toolName: string; reason: string; displayReason?: { en: string; zh: string }; signal: AbortSignal }): Promise<string> };
   workingDirectory: { defaultDirectory?: string; get?(session: Session): string; ensure(agent: Agent, signal: AbortSignal): Promise<string> };
   logger: { warn(message: string): void };
@@ -62,7 +63,9 @@ export function apply(ctx: Context, options: Options = {}): void {
   const lifetime = new AbortController();
   let independentConsent = false;
   let nativeApproval: Context['approval'];
+  let sandboxPolicy: Context['sandboxPolicy'];
   ctx.inject(['approval'], async scope => { nativeApproval = scope.approval; });
+  ctx.inject(['sandboxPolicy'], async scope => { sandboxPolicy = scope.sandboxPolicy; });
   const track = (promise: Promise<unknown>) => {
     detached.add(promise); void promise.catch(error => ctx.logger.warn(String(error))).finally(() => detached.delete(promise));
   };
@@ -117,7 +120,7 @@ export function apply(ctx: Context, options: Options = {}): void {
     if (event.type === 'turn/start') { state.turn = event.data.turn; state.continued = 0; state.last = null; state.continuationIds.clear(); delete state.interruptedTurn; }
     if (event.type === 'assistant/message') state.last = text(event.data.message?.content ?? event.data.content ?? []);
     if (event.type === 'request/header') state.model = event.data.header?.config?.model ?? state.model;
-    if (event.type === 'working-directory/change') state.cwd = event.data.cwd;
+    if (event.type === 'working-directory/change' || event.type === 'workspace-root/change') state.cwd = event.data.cwd;
     if (event.type === 'agent/inbox/spliced') for (const message of event.data.inserted ?? []) rememberContinuation(state, message);
     if (event.type === 'user/message') rememberContinuation(state, event.data);
   }
@@ -142,7 +145,9 @@ export function apply(ctx: Context, options: Options = {}): void {
     if (state.closing && event !== 'SessionEnd') return closed();
     state.cwd = cwd;
     engine.attach(agent.id, cwd);
-    return await engine.run(agent.id, event, payload(agent, event, cwd, extra), subjects, signal, approvedOnly);
+    let policy: unknown;
+    try { policy = sandboxPolicy?.resolve({ session: agent.session }); } catch {}
+    return await engine.run(agent.id, event, payload(agent, event, cwd, extra), subjects, signal, approvedOnly, policy);
     } catch (error) { diagnostic(event, error); return { block: false, halt: false, context: [], deferred: true, reason: 'Hooks unavailable; native execution continues.' }; }
   }
   const halt = (agent: Agent, outcome: Outcome) => {
@@ -203,7 +208,7 @@ export function apply(ctx: Context, options: Options = {}): void {
   listen('session/event', (session: Session, event: SessionEvent) => {
     const agent = bySession.get(session); if (!agent) return;
     const state = stateOf(agent); fold(state, event);
-    if (event.type === 'working-directory/change' && state.cwd && !state.closing && !lifetime.signal.aborted) engine.attach(agent.id, state.cwd);
+    if ((event.type === 'working-directory/change' || event.type === 'workspace-root/change') && state.cwd && !state.closing && !lifetime.signal.aborted) engine.attach(agent.id, state.cwd);
     if (event.type === 'compaction/end' && event.data.error === undefined && !state.closing) {
       // Remember the committed lifecycle even when PostCompact stops or cancellation prevents its callback.
       state.source = 'compact'; state.started = false;

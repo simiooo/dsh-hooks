@@ -417,13 +417,15 @@ export class HooksEngine {
             return false;
         }
     }
-    run(id, event, payload, subjects, signal, approvedOnly = false) {
+    run(id, event, payload, subjects, signal, approvedOnly = false, sandboxPolicy) {
         const state = this.state(id);
         if (state.closed)
             return Promise.resolve(unavailable(event, 'Hooks session has ended.'));
-        return this.track(state, this.hierarchy ? this.runHierarchical(id, state, event, payload, subjects, signal, approvedOnly) : this.runPoint(id, state, event, payload, subjects, signal, approvedOnly));
+        return this.track(state, this.hierarchy
+            ? this.runHierarchical(id, state, event, payload, subjects, signal, approvedOnly, sandboxPolicy)
+            : this.runPoint(id, state, event, payload, subjects, signal, approvedOnly, sandboxPolicy));
     }
-    async runHierarchical(id, state, event, payload, subjects, signal, approvedOnly) {
+    async runHierarchical(id, state, event, payload, subjects, signal, approvedOnly, sandboxPolicy) {
         const skip = (reason) => ({ ...emptyOutcome(), deferred: true, admissions: [], reason });
         const hierarchy = this.hierarchy, owner = AbortSignal.any([signal, state.life.signal, this.lifetime.signal]);
         try {
@@ -463,7 +465,8 @@ export class HooksEngine {
                     if (event === 'SessionEnd' || event === 'Interrupt')
                         timeoutMs = Math.min(3000, Math.max(1000, (hook.timeout ?? 1) * 1000));
                     const spec = this.shell.resolve({ command: this.command(hook.command), workdir: state.cwd, stdin: JSON.stringify(payload), env: hook.env,
-                        timeoutMs: Math.max(1, Math.ceil(timeoutMs)), stdoutMaxBytes: this.options.maxOutputBytes ?? 1_048_576, signal: executionSignal });
+                        timeoutMs: Math.max(1, Math.ceil(timeoutMs)), stdoutMaxBytes: this.options.maxOutputBytes ?? 1_048_576, signal: executionSignal,
+                        ...(sandboxPolicy === undefined ? {} : { sandboxPolicy }) });
                     executionSignal.throwIfAborted();
                     const execution = await this.shell.execute(spec), result = await execution.result();
                     if (result.timedOut || result.aborted || result.stdout.truncated)
@@ -532,7 +535,7 @@ export class HooksEngine {
         else
             state.queued.push(start);
     }
-    async runPoint(id, state, event, payload, subjects, signal, approvedOnly) {
+    async runPoint(id, state, event, payload, subjects, signal, approvedOnly, sandboxPolicy) {
         const cwd = state.cwd;
         let snapshot;
         const operationSignal = AbortSignal.any([signal, state.life.signal, this.lifetime.signal]);
@@ -580,7 +583,8 @@ export class HooksEngine {
                     timeoutMs = Math.min(3000, Math.max(1000, (hook.timeout ?? 1) * 1000));
                 timeoutMs = Math.max(1, Math.ceil(timeoutMs));
                 const spec = this.shell.resolve({ command: this.command(hook.command), workdir: revision.cwd, stdin: JSON.stringify(payload), env: hook.env,
-                    timeoutMs, stdoutMaxBytes: this.options.maxOutputBytes ?? 1_048_576, signal: executionSignal });
+                    timeoutMs, stdoutMaxBytes: this.options.maxOutputBytes ?? 1_048_576, signal: executionSignal,
+                    ...(sandboxPolicy === undefined ? {} : { sandboxPolicy }) });
                 executionSignal.throwIfAborted();
                 const execution = await this.shell.execute(spec);
                 const result = await execution.result();

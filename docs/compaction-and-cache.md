@@ -1,6 +1,6 @@
 # 压缩时序与 DeepSeek 缓存
 
-0.3.0 支持 Codex `PreCompact`、`PostCompact`。依据为 [Codex 官方协议](https://learn.chatgpt.com/docs/hooks)；原生验证为 Harness 0.2.1-rc.2 的 BasicCompactionEngine。DSH 的摘要扩展点可继承原有回放和请求构造，插件不另行实现摘要算法。
+0.3.0 支持 Codex `PreCompact`、`PostCompact`。依据为 [Codex 官方协议](https://learn.chatgpt.com/docs/hooks)；原生验证为 Harness 0.3.0-rc.2 的 BasicCompactionEngine。DSH 的摘要扩展点可继承原有回放和请求构造，插件不另行实现摘要算法。
 
 ## 实际时序
 

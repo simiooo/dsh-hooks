@@ -10,16 +10,17 @@ import vm from 'node:vm';
 import React from 'react';
 
 const source = process.env.DSH_SOURCE_DIR;
-if (!source) throw new Error('Set DSH_SOURCE_DIR to a built deepseek-harness checkout (0.2.1-rc.2 or compatible).');
+if (!source) throw new Error('Set DSH_SOURCE_DIR to a built deepseek-harness checkout or installation directory (0.3.0-rc.2 or compatible).');
 const { importPackage: hostImport, packages } = await harnessSource(source);
 const protocolRequire = createRequire(join(packages.get('@deepseek-ai/dsh-typert-protocol').dir, 'package.json'));
 const protocolUrl = pathToFileURL(protocolRequire.resolve('@deepseek-ai/dsh-typert-protocol')).href;
 const protocolResolution = registerHooks({ resolve(specifier, context, next) {
   return next(specifier === '@deepseek-ai/dsh-typert-protocol' ? protocolUrl : specifier, context);
 } });
-const [{ Context }, { mountAgentLoopTestDependencies }, { default: AgentLoop }, { default: Approval }, { default: LocalSubprocess }, { default: LocalShell }, llm, tools, session] = await Promise.all([
+const [{ Context }, { mountAgentLoopTestDependencies }, { default: AgentLoop }, { default: Approval }, { default: LocalSubprocess }, { default: LocalShell }, llm, tools, session, toolTestkit] = await Promise.all([
   '@deepseek-ai/cordis', '@deepseek-ai/dsh-agent-loop-testkit', '@deepseek-ai/dsh-agent-loop', '@deepseek-ai/dsh-user-approval',
   '@deepseek-ai/dsh-subprocess-local', process.platform === 'win32' ? '@deepseek-ai/dsh-pwsh-local' : '@deepseek-ai/dsh-bash-local', '@deepseek-ai/dsh-llm', '@deepseek-ai/dsh-tools', '@deepseek-ai/dsh-session',
+  '@deepseek-ai/dsh-tool-testkit',
 ].map(hostImport));
 class Adapter extends llm.LlmAdapter {
   requests = [];
@@ -50,7 +51,7 @@ if(p.hook_event_name==='Stop') console.log(JSON.stringify(p.stop_hook_active?{}:
   const command = `node "${scriptPath.replaceAll('\\', '/')}"`;
   await writeFile(configPath, JSON.stringify({ hooks: Object.fromEntries(['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Stop', 'SessionEnd'].map(event => [event, [{ hooks: [{ type: 'command', command, timeout: 15 }] }]])) }));
   await mountAgentLoopTestDependencies(ctx, { workingDirectory: true });
-  await ctx.plugin(AgentLoop, { agents: [] }); await ctx.plugin(Approval);
+  await ctx.plugin(AgentLoop, {}); await ctx.plugin(Approval);
   await ctx.plugin(LocalSubprocess); await ctx.plugin(LocalShell, { timeoutMs: 10_000 });
   const [{ default: Registry }, { default: Access }, { default: Gateway }, { Peer }] = await Promise.all([
     '@deepseek-ai/dsh-typert-registry', '@deepseek-ai/dsh-api-remote-access', '@deepseek-ai/dsh-api-gateway', '@deepseek-ai/dsh-client-connection',
@@ -80,7 +81,7 @@ if(p.hook_event_name==='Stop') console.log(JSON.stringify(p.stop_hook_active?{}:
   const adapter = new Adapter([{ name: 'echo', args: { text: 'blocked', nested: { count: 7 } } }, { name: 'echo', args: { text: 'allowed' } }, 'first', 'continued', 'after reload', 'continued again']);
   ctx.llm.registerAdapter(['mock'], adapter);
   const executions = [];
-  ctx.tools.register(tools.defineContentToolFixture({ name: 'echo', description: 'smoke', parameters: { text: { type: 'string' }, nested: { type: 'object', properties: { count: { type: 'integer' } }, additionalProperties: false } }, async execute(args) { executions.push(args.text); return [{ type: 'text', text: 'ORIGINAL_TOOL_OUTPUT' }]; } }));
+  ctx.tools.register(toolTestkit.defineContentToolFixture({ name: 'echo', description: 'smoke', parameters: { text: { type: 'string' }, nested: { type: 'object', properties: { count: { type: 'integer' } }, additionalProperties: false } }, async execute(args) { executions.push(args.text); return [{ type: 'text', text: 'ORIGINAL_TOOL_OUTPUT' }]; } }));
   const pluginOptions = { discover: false, configPaths: [configPath], pluginDataRoot: join(dir, 'state'), controlsPath: join(dir, 'controls.json'), pollIntervalMs: 1000 };
   let hooksFiber = ctx.plugin(Plugin, pluginOptions);
   await hooksFiber;
@@ -228,7 +229,11 @@ if(p.hook_event_name==='Stop') console.log(JSON.stringify(p.stop_hook_active?{}:
   policyCatalog = await manage('setDefaultPermission', defaultRequest);
   assert.equal(policyCatalog.permissions.globalDefault, true);
   assert.equal((await invoke('status', { sessionId: policyAgent.id })).policy.hooks.find(row => row.id === policyHook.id).effective, 'deny', 'default permission cannot erase a project exception');
-  const { SlotCore } = await hostImport('@deepseek-ai/dsh-client-ui-slots');
+  let slotRegistration;
+  globalThis.window = { __ModuleLoader__: { load(definition) { slotRegistration = definition; } } };
+  try { await hostImport('@deepseek-ai/dsh-client-ui-slots/client'); }
+  finally { delete globalThis.window; }
+  const { SlotCore } = slotRegistration.factory(() => { throw new Error('ui-slots client requires no modules'); });
   const slots = new SlotCore();
   const removeRoot = slots.register({ name: 'root', children: {
     'conversation.input.dock': { kind: 'list', scope: 'session' },

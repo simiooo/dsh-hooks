@@ -304,12 +304,14 @@ export class HooksEngine {
     if (!this.hierarchy || !outcome.leases) return true;
     try { await this.refresh(id); return outcome.leases.every(token => this.hierarchy!.active(id, token)); } catch { return false; }
   }
-  run(id: string, event: EventName, payload: Record<string, unknown>, subjects: readonly string[], signal: AbortSignal, approvedOnly = false): Promise<Outcome> {
+  run(id: string, event: EventName, payload: Record<string, unknown>, subjects: readonly string[], signal: AbortSignal, approvedOnly = false, sandboxPolicy?: unknown): Promise<Outcome> {
     const state = this.state(id);
     if (state.closed) return Promise.resolve(unavailable(event, 'Hooks session has ended.'));
-    return this.track(state, this.hierarchy ? this.runHierarchical(id, state, event, payload, subjects, signal, approvedOnly) : this.runPoint(id, state, event, payload, subjects, signal, approvedOnly));
+    return this.track(state, this.hierarchy
+      ? this.runHierarchical(id, state, event, payload, subjects, signal, approvedOnly, sandboxPolicy)
+      : this.runPoint(id, state, event, payload, subjects, signal, approvedOnly, sandboxPolicy));
   }
-  private async runHierarchical(id: string, state: SessionState, event: EventName, payload: Record<string, unknown>, subjects: readonly string[], signal: AbortSignal, approvedOnly: boolean): Promise<Outcome> {
+  private async runHierarchical(id: string, state: SessionState, event: EventName, payload: Record<string, unknown>, subjects: readonly string[], signal: AbortSignal, approvedOnly: boolean, sandboxPolicy?: unknown): Promise<Outcome> {
     const skip = (reason: string): Outcome => ({ ...emptyOutcome(), deferred: true, admissions: [], reason });
     const hierarchy = this.hierarchy!, owner = AbortSignal.any([signal, state.life.signal, this.lifetime.signal]);
     try {
@@ -341,7 +343,8 @@ export class HooksEngine {
           let timeoutMs = (hook.timeout ?? (this.options.defaultTimeoutMs ?? 600_000) / 1000) * 1000;
           if (event === 'SessionEnd' || event === 'Interrupt') timeoutMs = Math.min(3000, Math.max(1000, (hook.timeout ?? 1) * 1000));
           const spec = this.shell.resolve({ command: this.command(hook.command), workdir: state.cwd, stdin: JSON.stringify(payload), env: hook.env,
-            timeoutMs: Math.max(1, Math.ceil(timeoutMs)), stdoutMaxBytes: this.options.maxOutputBytes ?? 1_048_576, signal: executionSignal });
+            timeoutMs: Math.max(1, Math.ceil(timeoutMs)), stdoutMaxBytes: this.options.maxOutputBytes ?? 1_048_576, signal: executionSignal,
+            ...(sandboxPolicy === undefined ? {} : { sandboxPolicy }) });
           executionSignal.throwIfAborted(); const execution = await this.shell.execute(spec), result = await execution.result();
           if (result.timedOut || result.aborted || result.stdout.truncated) throw new Error('Hook execution was incomplete');
           await this.refresh(id); executionSignal.throwIfAborted();
@@ -374,7 +377,7 @@ export class HooksEngine {
     };
     if (state.background < 8) start(); else state.queued.push(start);
   }
-  private async runPoint(id: string, state: SessionState, event: EventName, payload: Record<string, unknown>, subjects: readonly string[], signal: AbortSignal, approvedOnly: boolean): Promise<Outcome> {
+  private async runPoint(id: string, state: SessionState, event: EventName, payload: Record<string, unknown>, subjects: readonly string[], signal: AbortSignal, approvedOnly: boolean, sandboxPolicy?: unknown): Promise<Outcome> {
     const cwd = state.cwd;
     let snapshot: Snapshot;
     const operationSignal = AbortSignal.any([signal, state.life.signal, this.lifetime.signal]);
@@ -404,7 +407,8 @@ export class HooksEngine {
         if (event === 'SessionEnd' || event === 'Interrupt') timeoutMs = Math.min(3000, Math.max(1000, (hook.timeout ?? 1) * 1000));
         timeoutMs = Math.max(1, Math.ceil(timeoutMs));
         const spec = this.shell.resolve({ command: this.command(hook.command), workdir: revision.cwd, stdin: JSON.stringify(payload), env: hook.env,
-          timeoutMs, stdoutMaxBytes: this.options.maxOutputBytes ?? 1_048_576, signal: executionSignal });
+          timeoutMs, stdoutMaxBytes: this.options.maxOutputBytes ?? 1_048_576, signal: executionSignal,
+          ...(sandboxPolicy === undefined ? {} : { sandboxPolicy }) });
         executionSignal.throwIfAborted();
         const execution = await this.shell.execute(spec);
         const result = await execution.result();

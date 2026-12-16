@@ -52,6 +52,11 @@ interface Agent {
 }
 interface Context {
     shell: Shell;
+    sandboxPolicy?: {
+        resolve(options?: {
+            session?: Session;
+        }): unknown;
+    };
     approval?: {
         config?: {
             policy?: 'ask' | 'never';

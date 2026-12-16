@@ -182,7 +182,7 @@ export declare class HooksEngine {
     takeContexts(id: string): string[];
     collectContexts(id: string): Promise<string[]>;
     outcomeCurrent(id: string, outcome: Outcome): Promise<boolean>;
-    run(id: string, event: EventName, payload: Record<string, unknown>, subjects: readonly string[], signal: AbortSignal, approvedOnly?: boolean): Promise<Outcome>;
+    run(id: string, event: EventName, payload: Record<string, unknown>, subjects: readonly string[], signal: AbortSignal, approvedOnly?: boolean, sandboxPolicy?: unknown): Promise<Outcome>;
     private runHierarchical;
     private enqueueLease;
     private runPoint;

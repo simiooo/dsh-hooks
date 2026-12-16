@@ -1,14 +1,14 @@
 # DSH Hooks
 
-为 DeepSeek Harness 复用 **Codex command hooks**。支持配置和脚本热重载、逐 hook 的全局／项目／会话权限，以及原生设置页和会话浮层。当前是 0.5.0，支持下表中的九个事件，**尚未完整覆盖 Codex hooks**。
+为 DeepSeek Harness 复用 **Codex command hooks**。支持配置和脚本热重载、逐 hook 的全局／项目／会话权限，以及原生设置页和会话浮层。当前是 0.6.0，支持下表中的九个事件，**尚未完整覆盖 Codex hooks**。
 
 ## 安装
 
 ```sh
-dsh plugin --profile web add @simooom/dsh-hooks@0.5.0
+dsh plugin --profile web add @simooom/dsh-hooks@0.6.0
 ```
 
-把 `web` 换成你的实际 profile。npm 包附带编译产物，安装时不需要执行构建脚本；开发版也可以通过 `github:simiooo/dsh-hooks` 安装。该 profile 需要原生 `shell`、`workingDirectory`；权限条还需要 Web/桌面 Client、Typert Gateway 和 conversation UI。验证基线为 Harness **0.2.1-rc.2**；上游接口仍会变化。
+把 `web` 换成你的实际 profile。npm 包附带编译产物，安装时不需要执行构建脚本；开发版也可以通过 `github:simiooo/dsh-hooks` 安装。该 profile 需要原生 `shell`、`workingDirectory`；权限条还需要 Web/桌面 Client、Typert Gateway 和 conversation UI。当前版本要求 Harness **0.3.0-rc.2** 或后续兼容版本（`engines.dsh` 为 `^0.3.0-rc.2`）；上游接口仍会变化。
 
 默认读取 `CODEX_HOME`（未设置时为 `~/.codex`）中的 `hooks.json`、`config.toml`，再从当前 Git 项目根目录到会话目录逐层合并 `.codex/hooks.json` 和 `.codex/config.toml`。匹配的处理器累加，不用项目配置覆盖用户配置。
 
@@ -123,7 +123,7 @@ config:
 - 同事件匹配的命令并发启动，按配置顺序合并反馈。超时单位为秒，默认 600 秒；清理/中断默认 1 秒、最多 3 秒，仍受宿主 shell 上限约束。
 - 支持 `commandWindows`（TOML 也接受 `command_windows`）、`statusMessage`、`async`、`additionalContextLimit`。异步命令每会话最多并发 8 个，待运行上限 256；人类审查先于后台启动。异步任务独立于触发它的回合取消，输出在当前或下一回合的后续 pre-step 注入，不主动开启回合，不接受后台控制决策。撤销、重载、会话结束和卸载仍会取消并丢弃旧输出。
 - `additionalContextLimit` 默认为约 2500 token，按每 token 4 字符估算；0 直通。较长输出存入本机临时目录，只注入首尾和路径。单次 stdout 默认上限 1 MiB；被截断的协议输出不会作为有效决策。
-- 命令通过 `ctx.shell` 执行，保留宿主取消、沙箱和凭据过滤。`systemMessage` / `statusMessage` 写入 Harness 日志，不另外模拟 Codex 的 hooks UI。
+- 命令通过 `ctx.shell` 执行，保留宿主取消、沙箱和凭据过滤；当前 Harness 下使用会话自己的沙箱模式和目录。`systemMessage` / `statusMessage` 写入 Harness 日志，不另外模拟 Codex 的 hooks UI。
 - 插件命令获得 `PLUGIN_ROOT`、`PLUGIN_DATA` 和对应的 `CLAUDE_PLUGIN_*` 变量。数据目录默认 `~/.dsh/hooks-data/<root hash>`，可通过 `pluginDataRoot` 改写。
 
 **明确的能力差异：**
@@ -151,7 +151,7 @@ npm test
 npm pack
 ```
 
-真实 Harness 验证使用已构建的源码工作区，不需要模型密钥：
+真实 Harness 0.3.0 验证使用已构建的源码工作区，或包含对应 `node_modules` 的安装目录，不需要模型密钥：
 
 ```powershell
 $env:DSH_SOURCE_DIR = 'D:\path\to\deepseek-harness'

@@ -23,7 +23,11 @@ async function fixture(t, handlers = {}, options = {}) {
   let ensureCount = 0;
   const ctx = {
     on(event, callback) { listeners.set(event, callback); return () => listeners.delete(event); },
-    inject(dependencies, init) { if (dependencies.length === 1 && dependencies[0] === 'approval') void init(ctx); }, effect(init) { cleanups.push(init()); }, logger: { warn: x => logs.push(x) },
+    sandboxPolicy: options.sandboxPolicy,
+    inject(dependencies, init) {
+      if (dependencies.length === 1 && dependencies[0] === 'approval') void init(ctx);
+      if (dependencies.length === 1 && dependencies[0] === 'sandboxPolicy' && options.sandboxPolicy) void init(ctx);
+    }, effect(init) { cleanups.push(init()); }, logger: { warn: x => logs.push(x) },
     workingDirectory: { async ensure(...args) { ensureCount++; return options.ensure ? options.ensure(...args) : dir; } },
     approval: { async request(request) { reviews.push(request); return options.authorize ? options.authorize(request) : 'allowed-once'; } },
     shell: { resolve: x => x, async execute(request) {
@@ -256,4 +260,17 @@ test('a hook revoked during downstream post-tool handling cannot replace or appe
   const native = { kind: 'accept', value: 'native result' };
   const result = await f.postTool({ value: 'native result' }, async () => { await writeFile(f.file, 'invalidated during next'); return native; });
   assert.equal(result, native);
+});
+
+test('hook commands inherit the session sandbox policy resolver', async t => {
+  const policy = { mode: 'workspace-write', workspaceRoot: '/tmp/hooks-session' };
+  let seenSession;
+  const sandboxPolicy = { resolve(options) { seenSession = options.session; return policy; } };
+  const f = await fixture(t, { SessionStart: () => success() }, { sandboxPolicy });
+  await f.pre();
+  assert.equal(seenSession, f.session);
+  assert.deepEqual(f.calls[0].sandboxPolicy, policy);
+  const plain = await fixture(t, { SessionStart: () => success() });
+  await plain.pre();
+  assert.equal('sandboxPolicy' in plain.calls[0], false);
 });

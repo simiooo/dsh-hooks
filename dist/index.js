@@ -48,7 +48,9 @@ export function apply(ctx, options = {}) {
     const lifetime = new AbortController();
     let independentConsent = false;
     let nativeApproval;
+    let sandboxPolicy;
     ctx.inject(['approval'], async (scope) => { nativeApproval = scope.approval; });
+    ctx.inject(['sandboxPolicy'], async (scope) => { sandboxPolicy = scope.sandboxPolicy; });
     const track = (promise) => {
         detached.add(promise);
         void promise.catch(error => ctx.logger.warn(String(error))).finally(() => detached.delete(promise));
@@ -117,7 +119,7 @@ export function apply(ctx, options = {}) {
             state.last = text(event.data.message?.content ?? event.data.content ?? []);
         if (event.type === 'request/header')
             state.model = event.data.header?.config?.model ?? state.model;
-        if (event.type === 'working-directory/change')
+        if (event.type === 'working-directory/change' || event.type === 'workspace-root/change')
             state.cwd = event.data.cwd;
         if (event.type === 'agent/inbox/spliced')
             for (const message of event.data.inserted ?? [])
@@ -150,7 +152,12 @@ export function apply(ctx, options = {}) {
                 return closed();
             state.cwd = cwd;
             engine.attach(agent.id, cwd);
-            return await engine.run(agent.id, event, payload(agent, event, cwd, extra), subjects, signal, approvedOnly);
+            let policy;
+            try {
+                policy = sandboxPolicy?.resolve({ session: agent.session });
+            }
+            catch { }
+            return await engine.run(agent.id, event, payload(agent, event, cwd, extra), subjects, signal, approvedOnly, policy);
         }
         catch (error) {
             diagnostic(event, error);
@@ -247,7 +254,7 @@ export function apply(ctx, options = {}) {
             return;
         const state = stateOf(agent);
         fold(state, event);
-        if (event.type === 'working-directory/change' && state.cwd && !state.closing && !lifetime.signal.aborted)
+        if ((event.type === 'working-directory/change' || event.type === 'workspace-root/change') && state.cwd && !state.closing && !lifetime.signal.aborted)
             engine.attach(agent.id, state.cwd);
         if (event.type === 'compaction/end' && event.data.error === undefined && !state.closing) {
             // Remember the committed lifecycle even when PostCompact stops or cancellation prevents its callback.
