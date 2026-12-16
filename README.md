@@ -1,18 +1,18 @@
 # DSH Hooks
 
-为 DeepSeek Harness 复用 **Codex command hooks**。支持配置和脚本热重载、逐 hook 的全局／项目／会话权限，以及原生设置页和会话浮层。当前是 0.6.0，支持下表中的九个事件，**尚未完整覆盖 Codex hooks**。
+为 DeepSeek Harness 复用 **Codex command hooks**。支持配置和脚本热重载、逐 hook 的全局／项目／会话权限，以及原生设置页和会话浮层。当前是 0.7.0，支持下表中的九个事件，**尚未完整覆盖 Codex hooks**。
 
 ## 安装
 
 ```sh
-dsh plugin --profile web add @simooom/dsh-hooks@0.6.0
+dsh plugin --profile web add @simooom/dsh-hooks@0.7.0
 ```
 
 把 `web` 换成你的实际 profile。npm 包附带编译产物，安装时不需要执行构建脚本；开发版也可以通过 `github:simiooo/dsh-hooks` 安装。该 profile 需要原生 `shell`、`workingDirectory`；权限条还需要 Web/桌面 Client、Typert Gateway 和 conversation UI。当前版本要求 Harness **0.3.0-rc.2** 或后续兼容版本（`engines.dsh` 为 `^0.3.0-rc.2`）；上游接口仍会变化。
 
-默认读取 `CODEX_HOME`（未设置时为 `~/.codex`）中的 `hooks.json`、`config.toml`，再从当前 Git 项目根目录到会话目录逐层合并 `.codex/hooks.json` 和 `.codex/config.toml`。匹配的处理器累加，不用项目配置覆盖用户配置。
+默认读取 DSH 自己的 `~/.dsh/hooks/` 目录中的 `*.json` / `*.toml`（首次启动静默创建 `hooks.json`），再可选兼容 `CODEX_HOME`（未设置时为 `~/.codex`）中的 `hooks.json`、`config.toml`，以及从当前 Git 项目根目录到会话目录逐层发现的 `.codex/hooks.json` 和 `.codex/config.toml`。设置 `discover: false` 只关闭 Codex 兼容发现，DSH 自己的 `hooksDir` 仍会加载。匹配的处理器累加，不用项目配置覆盖用户配置。
 
-输入框上方仅显示 Hooks 浮层和允许数量。点击后，在 Harness 原生弹框中逐项查看有效权限、继承来源和命令，选择「跟随设置」「允许」或「拒绝」。这里的修改只作用于当前会话；关闭或 Escape 不作答，也不影响草稿。
+输入框上方仅显示 Hooks 浮层和允许数量；没有 hook 时显示 `0/0`，点击后可看到配置入口提示。点击后，在 Harness 原生弹框中逐项查看有效权限、继承来源和命令，选择「跟随设置」「允许」或「拒绝」。这里的修改只作用于当前会话；关闭或 Escape 不作答，也不影响草稿。
 
 设置页管理持久的全局和项目规则，每条 hook 都有「继承」「允许」「拒绝」。解析顺序是 **会话 → 项目 → 全局 → 默认待授权**，取最近的明确规则。继承项实时跟随设置，明确覆盖保持独立。项目以规范化 Git 根目录识别，子目录共享项目规则，独立 worktree 分开；无 Git 时以工作目录识别。
 
@@ -30,18 +30,18 @@ Nuto 输出 `budget_exceeded` 的原因及 DSH 独立配置见 [记忆注入排�
 
 ## 在插件详情中配置
 
-打开 **插件 → DSH Hooks → 钩子**：
+打开 **插件 → Codex Hooks → 钩子**：
 
-- 来源卡片显示用户、项目、自定义和插件配置的钩子数、问题数；刷新按钮重新读取，打开页面时也会自动更新。
+- 来源卡片显示 DSH、用户、项目、自定义和插件配置的钩子数、问题数；刷新按钮重新读取，打开页面时也会自动更新。
 - 「权限」区域选择所有项目或当前项目，逐项设置规则、查看生效来源，使用恢复继承按钮删除本层覆盖。全局默认允许开关保留逐项和局部例外。
 - 点击来源，按事件查看钩子；展开显示命令、超时、匹配器及后台状态。未支持事件或无效处理器保留展示并禁用开关。
 - 逐项启用开关立即影响 DSH 执行并在重启后保留；停用会取消该 hook 的任务，保留其他 hook 的权限。启用后仍检查执行版本。
 - 「编辑配置」打开实际 JSON / TOML 源文件并显示规范化后的真实路径。保存前校验语法和对应配置；文件、脚本、链接目标或开关已变化时拒绝过期保存，保留编辑草稿。TOML 原文和注释按用户编辑后的文本保存。
-- 默认用户文件尚不存在时，可从空来源的「创建配置」建立 `hooks.json`。创建使用排他发布，不覆盖同时新建的文件。
+- DSH 自己的 `~/.dsh/hooks/hooks.json` 在首次启动时静默建立，已有内容不覆盖；其他已知文件或来源尚不存在时，仍可从空来源的「创建配置」建立 `hooks.json`。创建使用排他发布，不覆盖同时新建的文件。
 
 有多个已知工作目录时，目录选择器切换所检查的项目层；用户配置适用于所有项目。详情贡献仅显示在本插件的 bundle / row 页面，使用原生 `plugins.detail.section` 插槽，无需修改 Harness。
 
-启用开关保存在 Host 的 `~/.dsh/hooks-data/controls.json`，可通过 `controlsPath` 改写；设置 `pluginDataRoot` 时默认随之移动。权限身份根据来源和逻辑项生成，也可在 handler 上指定稳定的 `id`；名称和不同条目的排序变化不重置权限。旧开关 ID 兼容读取。配置文件本身只在用户明确保存编辑时修改。
+启用开关保存在 Host 的 `~/.dsh/hooks-data/controls.json`，可通过 `controlsPath` 改写；设置 `pluginDataRoot` 时默认随之移动。权限身份根据来源和逻辑项生成，也可在 handler 上指定稳定的 `id`；名称和不同条目的排序变化不重置权限。旧开关 ID 兼容读取。已有配置文件只在用户明确保存编辑时修改；DSH 自己的默认文件只在不存在时静默创建。
 
 管理 API 仅允许交互式 Host owner；请求使用 Host 已枚举的工作目录和来源 ID，拒绝任意文件路径。界面不执行展示中的命令。详情页依赖原生插件管理页面；会话权限条继续使用原有 composer 插槽。
 
@@ -88,6 +88,7 @@ if (event.tool_input.command?.includes('DROP DATABASE')) {
 
 ```yaml
 config:
+  hooksDir: ~/.dsh/hooks
   discover: false
   configPaths: [./.codex/hooks.json]
   pluginRoots: []
@@ -95,7 +96,7 @@ config:
   pollIntervalMs: 1000
 ```
 
-相对 `configPaths` / `watchPaths` 以每个会话的当前工作目录解析。`pluginRoots` 为用户显式选中的 Codex 插件根目录；支持根 `plugin.json` 的 `extensions.com.openai.hooks`、`.codex-plugin/plugin.json` 和默认 `hooks/hooks.json`。显式声明会替代插件默认文件发现。路径必须留在插件根目录，拒绝越界与越界符号链接。
+`hooksDir` 默认为 `~/.dsh/hooks`，自动加载其中所有 `*.json` / `*.toml`。相对 `configPaths` / `watchPaths` 以每个会话的当前工作目录解析。`pluginRoots` 为用户显式选中的 Codex 插件根目录；支持根 `plugin.json` 的 `extensions.com.openai.hooks`、`.codex-plugin/plugin.json` 和默认 `hooks/hooks.json`。显式声明会替代插件默认文件发现。路径必须留在插件根目录，拒绝越界与越界符号链接。
 
 ## 兼容范围
 

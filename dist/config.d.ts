@@ -1,6 +1,8 @@
 import { type Hook } from './protocol.js';
 export interface Options {
     configPaths?: string[];
+    /** DSH-owned hooks configuration directory; files named *.json and *.toml are loaded automatically. */
+    hooksDir?: string;
     codexHome?: string;
     discover?: boolean;
     pluginRoots?: string[];
@@ -35,7 +37,7 @@ export interface HookView {
 export interface HookSource {
     id: string;
     path: string;
-    kind: 'user' | 'project' | 'plugin' | 'custom';
+    kind: 'user' | 'project' | 'plugin' | 'custom' | 'dsh';
     hooks: HookView[];
     issues: string[];
     errors: string[];
@@ -53,6 +55,9 @@ export interface Snapshot {
 declare const sha: (s: string) => string;
 export { sha };
 export declare const controlsPath: (options: Options) => string;
+export declare const hooksConfigDir: (options: Options) => string;
+/** Create the DSH-owned hooks file once at plugin startup without overwriting user edits. */
+export declare function ensureOwnHooksConfig(options: Options): void;
 export declare function parseHooks(raw: unknown, source: string, env?: Record<string, string>, platform?: NodeJS.Platform, namespace?: string): {
     hooks: Hook[];
     diagnostics: string[];

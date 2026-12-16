@@ -82,7 +82,7 @@ if(p.hook_event_name==='Stop') console.log(JSON.stringify(p.stop_hook_active?{}:
   ctx.llm.registerAdapter(['mock'], adapter);
   const executions = [];
   ctx.tools.register(toolTestkit.defineContentToolFixture({ name: 'echo', description: 'smoke', parameters: { text: { type: 'string' }, nested: { type: 'object', properties: { count: { type: 'integer' } }, additionalProperties: false } }, async execute(args) { executions.push(args.text); return [{ type: 'text', text: 'ORIGINAL_TOOL_OUTPUT' }]; } }));
-  const pluginOptions = { discover: false, configPaths: [configPath], pluginDataRoot: join(dir, 'state'), controlsPath: join(dir, 'controls.json'), pollIntervalMs: 1000 };
+  const pluginOptions = { discover: false, configPaths: [configPath], hooksDir: join(dir, 'dsh-hooks'), pluginDataRoot: join(dir, 'state'), controlsPath: join(dir, 'controls.json'), pollIntervalMs: 1000 };
   let hooksFiber = ctx.plugin(Plugin, pluginOptions);
   await hooksFiber;
   const agent = await ctx.agentLoop.create(session.SessionId('hooks-smoke'), { provider: 'mock', model: 'mock' }, { cwd: dir });

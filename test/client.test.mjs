@@ -205,3 +205,13 @@ test('a hook UI rendering error is contained and leaves the native message edito
   try { view = await mount([]); assert(button('重试')); assert.equal(view.container.querySelector('textarea').value, 'kept draft'); }
   finally { console.error = original; await view?.cleanup(); }
 });
+
+test('an empty DSH hooks configuration keeps the hook overlay visible with its configuration hint', async () => {
+  listOverride = async () => ({ ok: true, value: { requests: [], status: { hierarchical: true, policy: { cwd: '/repo', revision: 'd'.repeat(64), hooks: [] } } } });
+  const view = await mount([]);
+  try {
+    const trigger = button('Hooks 权限');
+    assert(trigger); assert(trigger.textContent.includes('0/0'));
+    await click('Hooks 权限'); assert(dialog().textContent.includes('/repo')); assert(dialog().textContent.includes('还没有配置 Hook'));
+  } finally { await view.cleanup(); }
+});

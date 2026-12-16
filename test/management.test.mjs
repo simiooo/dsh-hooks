@@ -11,7 +11,7 @@ const configuration = { hooks: { PreToolUse: [{ hooks: [{ type: 'command', comma
 async function fixture(t, raw = configuration, extension = 'json') {
   const dir = await mkdtemp(join(tmpdir(), 'dsh hook settings ')), file = join(dir, `hooks.${extension}`), controls = join(dir, 'controls.json');
   await writeFile(file, typeof raw === 'string' ? raw : JSON.stringify(raw));
-  const options = { discover: false, configPaths: [file], controlsPath: controls, shellFlavor: 'posix' };
+  const options = { discover: false, configPaths: [file], controlsPath: controls, hooksDir: join(dir, 'dsh-hooks'), shellFlavor: 'posix' };
   let changed = 0; const scopes = [dir];
   const manager = new HooksManagement(options, () => scopes, async () => { changed++; });
   t.after(async () => { await manager.dispose(); await rm(dir, { recursive: true, force: true }); });
@@ -99,7 +99,7 @@ test('switching off a live hook cancels its process and requires a new review wh
 
 test('an empty install can create its known user configuration without overwriting a newly created file', async t => {
   const f = await fixture(t); await mkdir(join(f.dir, '.git')); const home = join(f.dir, 'empty-home');
-  const manager = new HooksManagement({ codexHome: home, controlsPath: f.controls }, () => [f.dir], async () => {}); t.after(() => manager.dispose());
+  const manager = new HooksManagement({ codexHome: home, controlsPath: f.controls, hooksDir: join(f.dir, 'dsh-hooks') }, () => [f.dir], async () => {}); t.after(() => manager.dispose());
   const data = await manager.catalog(), source = data.sources[0]; assert.equal(source.missing, true); assert.equal(source.kind, 'user'); assert.equal(source.hooks.length, 0);
   const seed = await manager.readSource(data.scopeId, data.revision, source.id); assert.deepEqual(JSON.parse(seed.content), { hooks: {} });
   await manager.writeSource(data.scopeId, data.revision, source.id, JSON.stringify(configuration));
@@ -110,7 +110,7 @@ test('an empty install can create its known user configuration without overwriti
 test('inline plugin controls share executable IDs and manifest edits retain root confinement', async t => {
   const f = await fixture(t), root = join(f.dir, 'plugin'), metadata = join(root, '.codex-plugin'); await mkdir(metadata, { recursive: true });
   const path = join(metadata, 'plugin.json'); const manifest = { extensions: { 'com.openai': { hooks: configuration } } }; await writeFile(path, JSON.stringify(manifest));
-  const options = { discover: false, pluginRoots: [root], controlsPath: f.controls };
+  const options = { discover: false, pluginRoots: [root], controlsPath: f.controls, hooksDir: join(f.dir, 'dsh-hooks') };
   const manager = new HooksManagement(options, () => [f.dir], async () => {}); t.after(() => manager.dispose());
   const data = await manager.catalog(); const source = data.sources[0]; assert.equal(source.path, await realpath(path));
   assert.equal(source.hooks[0].id, (await loadSnapshot(f.dir, options)).hooks[0].id);

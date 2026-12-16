@@ -25,7 +25,7 @@ window.__ModuleLoader__.load({
       withdrawn: '请求已撤回', failed: '提交失败，请重试。', cwd: '工作目录', revoke: '管理 Hooks 授权', disconnected: 'Hooks 权限连接不可用',
     };
     Object.assign(en, { hooksTitle: 'Hooks', hooksIntro: 'Lifecycle hooks from configuration and plugins.', learn: 'Learn more', sources: 'From configuration',
-      user: 'User configuration', project: 'Project configuration', plugin: 'Plugin configuration', custom: 'Custom configuration', allProjects: 'All projects',
+      user: 'User configuration', project: 'Project configuration', plugin: 'Plugin configuration', custom: 'Custom configuration', dsh: 'DSH Hooks configuration', allProjects: 'All projects',
       refresh: 'Refresh hooks', loading: 'Loading…', empty: 'No hook configuration found', hookCount: '{count} hooks', issueCount: '{count} issues',
       close: 'Close', edit: 'Edit configuration', expand: 'Show hook details', collapse: 'Hide hook details', enabled: 'Enabled', unsupported: 'Unsupported by this Harness version',
       hookType: 'Hook type', command: 'Command', timeout: 'Timeout', seconds: '{count}s', matcher: 'Matcher', background: 'Background', yes: 'Yes', no: 'No',
@@ -33,10 +33,10 @@ window.__ModuleLoader__.load({
       bounded: 'effective limit: 1–3s', SessionStart: 'When a session starts', UserPromptSubmit: 'When a user submits a prompt', PreToolUse: 'Before tool execution',
       PostToolUse: 'After tool execution', Stop: 'When a turn is about to stop', Interrupt: 'When the user interrupts a turn', SessionEnd: 'When a session ends',
       PreCompact: 'Before conversation compaction', PostCompact: 'After conversation compaction',
-      create: 'Create configuration', state: 'Status', eventUnsupported: '{event} is unsupported by this version.', limitIgnored: '{event} cannot emit additionalContext; the limit is ignored.', matcherIgnored: '{event} ignores matcher.',
+      create: 'Create configuration', state: 'Status', noHooks: 'No hooks are configured yet. Edit the configuration in Plugins → Codex Hooks → Hooks.', eventUnsupported: '{event} is unsupported by this version.', limitIgnored: '{event} cannot emit additionalContext; the limit is ignored.', matcherIgnored: '{event} ignores matcher.',
     });
     Object.assign(zh, { hooksTitle: '钩子', hooksIntro: '配置和插件中的生命周期钩子。', learn: '了解更多', sources: '来自配置',
-      user: '用户配置', project: '项目配置', plugin: '插件配置', custom: '自定义配置', allProjects: '所有项目',
+      user: '用户配置', project: '项目配置', plugin: '插件配置', custom: '自定义配置', dsh: 'DSH Hooks 配置', allProjects: '所有项目',
       refresh: '刷新钩子', loading: '加载中…', empty: '暂无 Hook 配置', hookCount: '{count} 个钩子', issueCount: '{count} 个问题',
       close: '关闭', edit: '编辑配置', expand: '展开钩子详情', collapse: '收起钩子详情', enabled: '启用', unsupported: '当前 Harness 版本未支持',
       hookType: 'Hook 类型', command: '命令', timeout: '超时', seconds: '{count}秒', matcher: '匹配器', background: '后台运行', yes: '是', no: '否',
@@ -44,7 +44,7 @@ window.__ModuleLoader__.load({
       bounded: '实际限制：1–3秒', SessionStart: '当新会话开始时', UserPromptSubmit: '当用户提交提示时', PreToolUse: '在工具执行之前',
       PostToolUse: '在工具执行之后', Stop: '当回合即将停止时', Interrupt: '当用户中断回合时', SessionEnd: '当会话结束时',
       PreCompact: '在对话压缩之前', PostCompact: '在对话压缩之后',
-      create: '创建配置', state: '状态', eventUnsupported: '当前版本未支持 {event}。', limitIgnored: '{event} 不输出上下文，忽略 additionalContextLimit。', matcherIgnored: '{event} 忽略 matcher。',
+      create: '创建配置', state: '状态', noHooks: '还没有配置 Hook。请在「插件 → Codex Hooks → 钩子」中编辑配置。', eventUnsupported: '当前版本未支持 {event}。', limitIgnored: '{event} 不输出上下文，忽略 additionalContextLimit。', matcherIgnored: '{event} 忽略 matcher。',
     });
     Object.assign(en, { permissions: 'Permissions', permissionScope: 'Permission scope', globalScope: 'All projects', projectScope: 'This project',
       defaultAllow: 'Allow by default', reviewedOnly: 'Reviewed versions · all projects', inherit: 'Inherit', followSettings: 'Follow settings', allowChoice: 'Allow', denyChoice: 'Deny',
@@ -255,16 +255,18 @@ window.__ModuleLoader__.load({
         } catch (error) { if (alive.current) setError(/changed|withdrawn/i.test(String(error?.message)) ? t('permissionConflict') : String(error?.message ?? t('failed'))); }
         finally { lock.current = false; if (alive.current) setBusy(false); }
       };
-      if (!policy.hooks.length) return null;
+      if (!Array.isArray(policy.hooks)) throw new Error('invalid hook policy');
       const active = policy.hooks.filter(row => row.enabled), allowed = active.filter(row => row.effective === 'allow').length;
       return h('section', { className: 'dsh-hooks-permission', 'aria-label': t('sessionPermissions') }, h('style', null, css + policyCss + settingsCss + '.dsh-hooks-instance-list{max-height:55dvh}'),
         h('div', { className: 'dsh-hooks-permission-anchor' }, h('button', { type: 'button', className: 'dsh-hooks-trigger', 'aria-label': t('sessionPermissions'), title: t('details'), 'aria-haspopup': 'dialog', 'aria-expanded': open, onClick: () => setOpen(true) }, icon('hook', 15), h('span', null, 'Hooks'), h('small', null, `${allowed}/${active.length}`), icon('chevron', 13))),
         open && h(Modal, { open: true, title: t('sessionPermissions'), closeLabel: t('close'), className: 'dsh-hooks-permission-modal', contentClassName: 'dsh-hooks-permission-content', onClose: () => { if (!busy) setOpen(false); } },
           h('div', { className: 'dsh-hooks-permission-path' }, policy.cwd),
-          h('div', { className: 'dsh-hooks-permission-list dsh-hooks-instance-list', role: 'region', 'aria-label': t('permissions'), tabIndex: 0 }, policy.hooks.map(row => h('div', { className: 'dsh-hooks-permission-hook', key: row.id },
-            h('div', { className: 'dsh-hooks-policy-row', style: { padding: 0 } }, h('div', { className: 'dsh-hooks-policy-main' }, h('strong', null, row.name), h('small', null, `${row.event} · ${permissionState(t, row)}`)),
-              h(PermissionChoice, { row, value: row.choice, busy, session: true, t, onChange: choice => { void change(row, choice); } })),
-            h('details', { className: 'dsh-hooks-policy-command' }, h('summary', null, t('command')), h('pre', null, row.command), h('div', null, row.source))))),
+          policy.hooks.length
+            ? h('div', { className: 'dsh-hooks-permission-list dsh-hooks-instance-list', role: 'region', 'aria-label': t('permissions'), tabIndex: 0 }, policy.hooks.map(row => h('div', { className: 'dsh-hooks-permission-hook', key: row.id },
+              h('div', { className: 'dsh-hooks-policy-row', style: { padding: 0 } }, h('div', { className: 'dsh-hooks-policy-main' }, h('strong', null, row.name), h('small', null, `${row.event} · ${permissionState(t, row)}`)),
+                h(PermissionChoice, { row, value: row.choice, busy, session: true, t, onChange: choice => { void change(row, choice); } })),
+              h('details', { className: 'dsh-hooks-policy-command' }, h('summary', null, t('command')), h('pre', null, row.command), h('div', null, row.source)))))
+            : h('p', null, t('noHooks')),
           error && h('div', { className: 'dsh-hooks-error', role: 'alert' }, error)));
     }
     function ConfigurationNotice({ problem, t }) {

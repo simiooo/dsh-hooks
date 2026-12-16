@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { HooksEngine } from './engine.js';
+import { ensureOwnHooksConfig } from './config.js';
 import { HooksManagement } from './management.js';
 import { installCompactionBridge } from './compaction.js';
 export { HooksEngine } from './engine.js';
@@ -16,6 +17,15 @@ export function apply(ctx, options = {}) {
         ctx.logger.warn(`${event} hooks skipped: ${String(error)}`);
     }
     catch { } };
+    try {
+        ensureOwnHooksConfig(options);
+    }
+    catch (error) {
+        try {
+            ctx.logger.warn(`initial hooks configuration skipped: ${String(error)}`);
+        }
+        catch { }
+    }
     // A hook extension must not turn its own failure into a chat/tool failure or call next twice.
     const listen = (event, handler) => ctx.on(event, (...args) => {
         const native = typeof args.at(-1) === 'function' ? args.at(-1) : undefined;

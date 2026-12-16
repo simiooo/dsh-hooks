@@ -20,7 +20,7 @@ async function fixture(t, extra = {}) {
   const handlers = scripts.map((script, index) => ({ type: 'command', id: `hook-${index}`, command: `node "${script.replaceAll('\\', '/')}"`, statusMessage: `Hook ${index + 1}`, ...(extra.async ? { async: true } : {}) }));
   const configuration = { hooks: { [extra.event ?? 'UserPromptSubmit']: [{ hooks: handlers }] } };
   await writeFile(file, JSON.stringify(configuration));
-  const options = { discover: false, configPaths: [file], pluginDataRoot: data, shellFlavor: 'posix', ...extra.options };
+  const options = { discover: false, configPaths: [file], pluginDataRoot: data, hooksDir: join(root, 'dsh-hooks'), shellFlavor: 'posix', ...extra.options };
   const calls = [], engines = [], managers = [];
   const make = () => {
     const engine = new HooksEngine({ resolve: x => x, async execute(spec) { calls.push(spec); return { result: async () => extra.execute ? extra.execute(spec) : success(spec.command.includes('one.mjs') ? 'one' : 'two') }; } }, async () => 'deferred', options);

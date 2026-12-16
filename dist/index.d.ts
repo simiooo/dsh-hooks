@@ -1,5 +1,5 @@
 import { type Shell } from './engine.js';
-import type { Options } from './config.js';
+import { type Options } from './config.js';
 export { HooksEngine } from './engine.js';
 export type { Options, Snapshot } from './config.js';
 export type { PermissionRequest } from './engine.js';

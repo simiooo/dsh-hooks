@@ -8,15 +8,16 @@
 
 ## DSH 独立配置
 
-将 [示例](examples/nuto-hooks.json) 复制为 `~/.dsh/hooks/nuto.json`，在本插件的原生配置中指定：
+将 [示例](examples/nuto-hooks.json) 复制为 `~/.dsh/hooks/nuto.json` 后会自动加载；DSH 自己的目录默认为 `~/.dsh/hooks`（可用 `hooksDir` 改写），插件启动时会在其中静默创建空的 `hooks.json`，不覆盖已有文件。
+
+如果不想同时读取共享的 `~/.codex/hooks.json`，在插件行中关闭 Codex 兼容发现即可：
 
 ```yaml
 config:
   discover: false
-  configPaths: [~/.dsh/hooks/nuto.json]
 ```
 
-`discover: false` 停止自动读取共享 Codex 配置。若还使用其他 hooks，把它们加入此独立文件或显式列入 `configPaths`，避免重复运行。通过插件详情页可继续编辑和启停。配置变化后，旧授权失效；重新审查后可选择永久允许。
+`discover: false` 只停止自动读取共享 Codex 和项目 `.codex` 配置，`~/.dsh/hooks` 下的文件仍会自动加载。若还使用其他 hooks，把它们放自己的目录或显式列入 `configPaths`，避免重复运行。通过插件详情页可继续编辑和启停。配置变化后，旧授权失效；重新审查后可选择永久允许。
 
 示例保留五个 Nuto 事件，并在首次 prompt 与压缩后恢复的命令上指定预算。`SessionStart` 的 `matcher: compact` 只用于压缩后恢复；普通新会话依靠 `UserPromptSubmit` 的首次 prompt 注入。`PostCompact` 的输出按 Codex 协议不进入模型，恢复上下文由 `SessionStart(source=compact)` 完成。记忆是提炼的事实、规则和事项，不能等同于历史聊天全文。
 

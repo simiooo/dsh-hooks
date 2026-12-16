@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, writeFile, rename, rm, readFile, realpath } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { HooksEngine } from '../dist/engine.js';
-import { loadSnapshot } from '../dist/config.js';
+import { ensureOwnHooksConfig, loadSnapshot } from '../dist/config.js';
 
 const signal = () => new AbortController().signal;
 const success = (stdout = '') => ({ exitCode: 0, stdout: { text: stdout }, stderr: { text: '' } });
@@ -19,7 +19,7 @@ async function fixture(t, data, execute = () => success(), authorize = async () 
   const file = join(dir, 'hooks.json'); await writeFile(file, JSON.stringify(data));
   const calls = [], reviews = [], logs = [];
   const shell = { resolve: x => x, execute: async request => { calls.push(request); return { result: async () => execute(request) }; } };
-  const engine = new HooksEngine(shell, async (request, sig) => { reviews.push(request); return authorize(request, sig); }, { discover: false, configPaths: [file], shellFlavor: 'posix', ...options }, msg => logs.push(msg));
+  const engine = new HooksEngine(shell, async (request, sig) => { reviews.push(request); return authorize(request, sig); }, { discover: false, configPaths: [file], hooksDir: join(dir, 'dsh-hooks'), shellFlavor: 'posix', ...options }, msg => logs.push(msg));
   engine.attach('session', dir);
   t.after(async () => { await engine.dispose(); await rm(dir, { recursive: true, force: true }); });
   return { dir, file, engine, calls, reviews, logs, run: (event = 'PreToolUse', sig = signal()) => engine.run('session', event, { hook_event_name: event, cwd: dir, tool_input: { path: '中文' } }, ['Bash'], sig) };
@@ -146,7 +146,26 @@ test('discovery merges user JSON, inline TOML, repo root, and active nested laye
   await writeFile(join(home, 'config.toml'), '[[hooks.Stop]]\n[[hooks.Stop.hooks]]\ntype = "command"\ncommand = "toml"\n');
   await writeFile(join(repo, '.codex', 'hooks.json'), JSON.stringify(config('Stop', [hook('repo')])));
   await writeFile(join(sub, '.codex', 'hooks.json'), JSON.stringify(config('Stop', [hook('sub')])));
-  assert.deepEqual((await loadSnapshot(sub, { codexHome: home })).hooks.map(h => h.command), ['user', 'toml', 'repo', 'sub']);
+  assert.deepEqual((await loadSnapshot(sub, { codexHome: home, hooksDir: join(root, 'dsh-hooks') })).hooks.map(h => h.command), ['user', 'toml', 'repo', 'sub']);
+});
+
+test('the DSH hooks directory is created silently, loaded first, and never overwritten', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'hooks own ')); t.after(() => rm(root, { recursive: true, force: true }));
+  const cwd = join(root, 'project'), hooksDir = join(root, 'hooks');
+  await mkdir(cwd, { recursive: true });
+  ensureOwnHooksConfig({ hooksDir });
+  assert.equal(await readFile(join(hooksDir, 'hooks.json'), 'utf8'), '{\n  "hooks": {}\n}\n');
+  await writeFile(join(hooksDir, 'hooks.json'), JSON.stringify(config('Stop', [hook('own')])));
+  await writeFile(join(hooksDir, 'nuto.json'), JSON.stringify(config('Stop', [hook('nuto')])));
+  const snapshot = await loadSnapshot(cwd, { hooksDir, discover: false }, true);
+  assert.deepEqual(snapshot.hooks.map(h => h.command), ['own', 'nuto']);
+  assert.deepEqual(snapshot.sources.map(source => [source.kind, source.hooks.length]), [['dsh', 1], ['dsh', 1]]);
+  ensureOwnHooksConfig({ hooksDir });
+  assert.equal(await readFile(join(hooksDir, 'hooks.json'), 'utf8'), JSON.stringify(config('Stop', [hook('own')])));
+  const empty = join(root, 'empty-hooks'); await mkdir(empty);
+  const inspected = await loadSnapshot(cwd, { hooksDir: empty, discover: false }, true);
+  const missing = inspected.sources.find(source => source.kind === 'dsh');
+  assert.equal(missing.missing, true); assert.equal(missing.path, join(empty, 'hooks.json'));
 });
 
 test('plugin manifests resolve resources, environment, and enforce root confinement', async t => {
@@ -154,12 +173,13 @@ test('plugin manifests resolve resources, environment, and enforce root confinem
   await mkdir(join(root, 'hooks'));
   await writeFile(join(root, 'hooks', 'hooks.json'), JSON.stringify(config('Stop', [hook('node "${PLUGIN_ROOT}/hooks/script.mjs"')])));
   await writeFile(join(root, 'hooks', 'script.mjs'), 'first');
-  const one = await loadSnapshot(root, { discover: false, pluginRoots: [root] });
+  const options = { discover: false, pluginRoots: [root], hooksDir: join(root, 'dsh-hooks') };
+  const one = await loadSnapshot(root, options);
   assert.equal(one.hooks[0].env.PLUGIN_ROOT, await realpath(root));
   await writeFile(join(root, 'hooks', 'script.mjs'), 'other');
-  assert.notEqual((await loadSnapshot(root, { discover: false, pluginRoots: [root] })).fingerprint, one.fingerprint);
+  assert.notEqual((await loadSnapshot(root, options)).fingerprint, one.fingerprint);
   await writeFile(join(root, 'plugin.json'), JSON.stringify({ extensions: { 'com.openai': { hooks: './../outside.json' } } }));
-  await assert.rejects(loadSnapshot(root, { discover: false, pluginRoots: [root] }), /escapes root/);
+  await assert.rejects(loadSnapshot(root, options), /escapes root/);
 });
 
 test('permission timeout bounds even a provider that ignores cancellation; late answers cannot grant', async t => {

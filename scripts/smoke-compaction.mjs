@@ -80,7 +80,7 @@ async function variant(kind, enabled, control = {}) {
       SessionStart: [{ matcher: '^compact$', hooks: [{ type: 'command', command: 'restore' }] }],
     } }));
     if (control.broken) await writeFile(cfg, 'broken configuration');
-    const loadHooks = async () => { fiber = ctx.plugin(Hooks, { discover: false, configPaths: [cfg], pluginDataRoot: join(dir, `${kind}-${enabled}-${!!control.broken}-${!!control.shellThrow}-state`), controlsPath: join(dir, `${kind}-controls.json`), shellFlavor: 'posix' }); await fiber; };
+    const loadHooks = async () => { fiber = ctx.plugin(Hooks, { discover: false, configPaths: [cfg], hooksDir: join(dir, 'dsh-hooks'), pluginDataRoot: join(dir, `${kind}-${enabled}-${!!control.broken}-${!!control.shellThrow}-state`), controlsPath: join(dir, `${kind}-controls.json`), shellFlavor: 'posix' }); await fiber; };
     if (enabled && kind === 'pressure') await loadHooks(); // Also exercise hooks loaded before the backend.
     await ctx.plugin(Basic, { auto: kind === 'overflow', thresholdRatio: kind === 'pressure' ? 0.01 : 0.99, retainTokens: 0, headroomTokens: 0, maxTokens: 256 });
     if (enabled && kind !== 'pressure') await loadHooks();

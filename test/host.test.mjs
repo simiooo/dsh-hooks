@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { apply } from '../dist/index.js';
@@ -35,7 +35,7 @@ async function fixture(t, handlers = {}, options = {}) {
       return { result: async () => handlers[input.hook_event_name]?.(input, request) ?? success() };
     } },
   };
-  apply(ctx, { discover: false, configPaths: [file], pluginDataRoot: join(dir, 'state'), shellFlavor: 'posix', maxStopContinuations: 2, ...options.engine });
+  apply(ctx, { discover: false, configPaths: [file], pluginDataRoot: join(dir, 'state'), hooksDir: join(dir, 'dsh-hooks'), shellFlavor: 'posix', maxStopContinuations: 2, ...options.engine });
   const session = { id: 's1', header: { id: 's1', cwd: dir, ...options.header }, snapshotEvents: () => options.history ?? [] };
   const agent = { id: 's1', session, options: { model: 'model' }, inject: x => injected.push(x), steer(x) {
     steered.push(x); listeners.get('session/event')(session, { type: 'agent/inbox/spliced', data: { inserted: [x] } });
@@ -273,4 +273,9 @@ test('hook commands inherit the session sandbox policy resolver', async t => {
   const plain = await fixture(t, { SessionStart: () => success() });
   await plain.pre();
   assert.equal('sandboxPolicy' in plain.calls[0], false);
+});
+
+test('plugin startup silently creates the DSH hooks configuration', async t => {
+  const f = await fixture(t, {});
+  assert.deepEqual(JSON.parse(await readFile(join(f.dir, 'dsh-hooks', 'hooks.json'), 'utf8')), { hooks: {} });
 });

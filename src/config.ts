@@ -1,4 +1,5 @@
-import { readFile, realpath, stat } from 'node:fs/promises';
+import { readFile, readdir, realpath, stat } from 'node:fs/promises';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -7,6 +8,8 @@ import { EVENTS, object, type EventName, type Hook } from './protocol.js';
 
 export interface Options {
   configPaths?: string[];
+  /** DSH-owned hooks configuration directory; files named *.json and *.toml are loaded automatically. */
+  hooksDir?: string;
   codexHome?: string;
   discover?: boolean;
   pluginRoots?: string[];
@@ -30,7 +33,7 @@ export interface HookView {
   matcher?: string; enabled: boolean; supported: boolean; problem?: string;
 }
 export interface HookSource {
-  id: string; path: string; kind: 'user' | 'project' | 'plugin' | 'custom';
+  id: string; path: string; kind: 'user' | 'project' | 'plugin' | 'custom' | 'dsh';
   hooks: HookView[]; issues: string[]; errors: string[];
   missing?: boolean;
 }
@@ -39,6 +42,17 @@ const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 export { sha };
 const expandHome = (p: string) => p.startsWith('~/') || p.startsWith('~\\') ? join(homedir(), p.slice(2)) : p;
 export const controlsPath = (options: Options) => resolve(expandHome(options.controlsPath ?? join(options.pluginDataRoot ?? join(homedir(), '.dsh', 'hooks-data'), 'controls.json')));
+export const hooksConfigDir = (options: Options) => resolve(expandHome(options.hooksDir ?? join(homedir(), '.dsh', 'hooks')));
+/** Create the DSH-owned hooks file once at plugin startup without overwriting user edits. */
+export function ensureOwnHooksConfig(options: Options): void {
+  const dir = hooksConfigDir(options);
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  try {
+    writeFileSync(join(dir, 'hooks.json'), '{\n  "hooks": {}\n}\n', { encoding: 'utf8', flag: 'wx', mode: 0o600 });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+  }
+}
 const handlerId = (source: string, event: string, group: number, handler: number, command: string, namespace: string) => sha(JSON.stringify([source, namespace, event, group, handler, command]));
 
 export function parseHooks(raw: unknown, source: string, env: Record<string, string> = {}, platform = process.platform, namespace = ''): { hooks: Hook[]; diagnostics: string[] } {
@@ -147,6 +161,15 @@ export async function loadSnapshot(cwd: string, options: Options = {}, inspect =
     if (path.endsWith('.toml') && object(raw) && raw.hooks === undefined) return;
     accept(raw, path, kind, env);
   };
+  const ownDir = hooksConfigDir(options);
+  const ownDirExists = await exists(ownDir);
+  if (ownDirExists) {
+    const ownFiles = (await readdir(ownDir, { withFileTypes: true }))
+      .filter(entry => entry.isFile() && /\.(?:json|toml)$/i.test(entry.name))
+      .sort((left, right) => left.name.localeCompare(right.name));
+    for (const entry of ownFiles) await read(join(ownDir, entry.name), {}, false, 'dsh');
+    if (inspect && !added.has(join(ownDir, 'hooks.json'))) sourceOf(join(ownDir, 'hooks.json'), 'dsh').missing = true;
+  }
   if (options.discover !== false) {
     const home = resolve(expandHome(options.codexHome ?? process.env.CODEX_HOME ?? join(homedir(), '.codex')));
     await read(join(home, 'hooks.json'), {}, false, 'user'); await read(join(home, 'config.toml'), {}, false, 'user');

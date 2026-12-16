@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { HooksEngine, type Shell, type PermissionRequest } from './engine.js';
-import type { Options } from './config.js';
+import { ensureOwnHooksConfig, type Options } from './config.js';
 import type { EventName, Outcome } from './protocol.js';
 import { HooksManagement } from './management.js';
 import { installCompactionBridge } from './compaction.js';
@@ -44,6 +44,8 @@ function contextMessage(context: string[], event: string): Message {
 /** Mount with a standard Cordis bundle row. Hook commands always require human review. */
 export function apply(ctx: Context, options: Options = {}): void {
   const diagnostic = (event: string, error: unknown) => { try { ctx.logger.warn(`${event} hooks skipped: ${String(error)}`); } catch {} };
+  try { ensureOwnHooksConfig(options); }
+  catch (error) { try { ctx.logger.warn(`initial hooks configuration skipped: ${String(error)}`); } catch {} }
   // A hook extension must not turn its own failure into a chat/tool failure or call next twice.
   const listen = (event: string, handler: (...args: any[]) => any) => ctx.on(event as any, (...args: any[]) => {
     const native = typeof args.at(-1) === 'function' ? args.at(-1) : undefined;

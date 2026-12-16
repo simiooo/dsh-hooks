@@ -10,7 +10,7 @@ async function fixture(t, extra = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'dsh trust ')), file = join(dir, 'hooks.json'), script = join(dir, 'guard.mjs'), data = join(dir, 'state');
   await writeFile(script, 'first version');
   await writeFile(file, JSON.stringify({ hooks: { PreToolUse: [{ hooks: [{ type: 'command', command: 'node ./guard.mjs' }] }] } }));
-  const options = { discover: false, configPaths: [file], pluginDataRoot: data, shellFlavor: 'posix', ...extra };
+  const options = { discover: false, configPaths: [file], pluginDataRoot: data, hooksDir: join(dir, 'dsh-hooks'), shellFlavor: 'posix', ...extra };
   const calls = [], reviews = [], engines = [];
   const shell = { resolve: x => x, async execute(request) { calls.push(request); return { result: async () => ({ exitCode: 0, stdout: { text: '' }, stderr: { text: '' } }) }; } };
   const make = (authorize = async () => false, overrides = {}) => {

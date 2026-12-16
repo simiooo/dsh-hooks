@@ -1,4 +1,5 @@
-import { readFile, realpath, stat } from 'node:fs/promises';
+import { readFile, readdir, realpath, stat } from 'node:fs/promises';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -8,6 +9,19 @@ const sha = (s) => createHash('sha256').update(s).digest('hex');
 export { sha };
 const expandHome = (p) => p.startsWith('~/') || p.startsWith('~\\') ? join(homedir(), p.slice(2)) : p;
 export const controlsPath = (options) => resolve(expandHome(options.controlsPath ?? join(options.pluginDataRoot ?? join(homedir(), '.dsh', 'hooks-data'), 'controls.json')));
+export const hooksConfigDir = (options) => resolve(expandHome(options.hooksDir ?? join(homedir(), '.dsh', 'hooks')));
+/** Create the DSH-owned hooks file once at plugin startup without overwriting user edits. */
+export function ensureOwnHooksConfig(options) {
+    const dir = hooksConfigDir(options);
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    try {
+        writeFileSync(join(dir, 'hooks.json'), '{\n  "hooks": {}\n}\n', { encoding: 'utf8', flag: 'wx', mode: 0o600 });
+    }
+    catch (error) {
+        if (error.code !== 'EEXIST')
+            throw error;
+    }
+}
 const handlerId = (source, event, group, handler, command, namespace) => sha(JSON.stringify([source, namespace, event, group, handler, command]));
 export function parseHooks(raw, source, env = {}, platform = process.platform, namespace = '') {
     if (!object(raw) || !object(raw.hooks))
@@ -208,6 +222,17 @@ export async function loadSnapshot(cwd, options = {}, inspect = false, overrides
             return;
         accept(raw, path, kind, env);
     };
+    const ownDir = hooksConfigDir(options);
+    const ownDirExists = await exists(ownDir);
+    if (ownDirExists) {
+        const ownFiles = (await readdir(ownDir, { withFileTypes: true }))
+            .filter(entry => entry.isFile() && /\.(?:json|toml)$/i.test(entry.name))
+            .sort((left, right) => left.name.localeCompare(right.name));
+        for (const entry of ownFiles)
+            await read(join(ownDir, entry.name), {}, false, 'dsh');
+        if (inspect && !added.has(join(ownDir, 'hooks.json')))
+            sourceOf(join(ownDir, 'hooks.json'), 'dsh').missing = true;
+    }
     if (options.discover !== false) {
         const home = resolve(expandHome(options.codexHome ?? process.env.CODEX_HOME ?? join(homedir(), '.codex')));
         await read(join(home, 'hooks.json'), {}, false, 'user');
